@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitSplit — Stellar payment-link invoice + split</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; line-height: 1.5; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
+  button { margin-top: 1.25rem; padding: .6rem 1.2rem; font: inherit; cursor: pointer; }
+  pre, .out { background: #f4f4f5; padding: 1rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .warn { color: #b45309; }
+</style>
+</head>
+<body>
+<h1>OrbitSplit</h1>
+<p>Create a Stellar <strong>SEP-7 payment link</strong> for an invoice, and see how the
+incoming amount splits (e.g. creator / tax reserve / savings). Everything runs locally
+in your browser: no keys, no signing, no network. The payer reviews and signs in their
+own wallet. Full checksum validation and Horizon payment verification live in the Python CLI.</p>
+
+<label>Recipient Stellar address (G…)
+  <input id="to" placeholder="G..." autocomplete="off">
+</label>
+<label>Amount (XLM)
+  <input id="amount" type="number" min="0" step="0.0000001" value="25">
+</label>
+<label>Invoice ID
+  <input id="invoice" value="DEMO-001">
+</label>
+<label>Splits — label:percent, comma-separated, must sum to 100
+  <input id="splits" value="creator:70, tax-reserve:10, savings:20">
+</label>
+<button id="go" type="button">Create payment link</button>
+<p class="warn" id="err"></p>
+<div class="out" id="out" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+$("go").addEventListener("click", () => {
+  const to = $("to").value.trim();
+  const amount = Number($("amount").value);
+  const invoice = $("invoice").value.trim();
+  $("err").textContent = "";
+  if (!/^G[A-Z2-7]{55}$/.test(to)) { $("err").textContent = "Address must be 56 chars starting with G (use the CLI for full checksum validation)."; return; }
+  if (!(amount > 0)) { $("err").textContent = "Amount must be greater than zero."; return; }
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(invoice)) { $("err").textContent = "Invoice ID: 1–20 chars, letters/digits/_/-."; return; }
+  const shares = $("splits").value.split(",").map(s => {
+    const [label, pct] = s.split(":").map(x => x.trim());
+    return { label, pct: Number(pct) };
+  });
+  const totalPct = shares.reduce((a, s) => a + s.pct, 0);
+  if (totalPct !== 100) { $("err").textContent = "Split percents must sum to 100, got " + totalPct + "."; return; }
+  const memo = "INV:" + invoice;
+  const uri = "web+stellar:pay?destination=" + encodeURIComponent(to)
+    + "&amount=" + encodeURIComponent(String(amount))
+    + "&memo=" + encodeURIComponent(memo) + "&memo_type=MEMO_TEXT";
+  const lines = shares.map(s => `  ${s.label}: ${s.pct}% -> ${(amount * s.pct / 100).toFixed(7).replace(/0+$/, "").replace(/\.$/, "")} XLM`);
+  $("out").textContent = "Memo: " + memo + "\nSEP-7 link:\n" + uri + "\n\nSplit of " + amount + " XLM:\n" + lines.join("\n")
+    + "\n\nShare the link with your payer. Verify receipt with:\n"
+    + `  python3 -m orbitsplit verify --to ${to} --amount ${amount} --invoice-id ${invoice} --live`;
+});
+</script>
+</body>
+</html>
